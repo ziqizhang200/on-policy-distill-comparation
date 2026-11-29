@@ -14,7 +14,7 @@
 
 ## 训练监控 CLI
 
-`python -m scripts.run_with_monitor --run <输出或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>] -- <训练模块> <原训练参数>` 独立启动监控窗口，并在前台以当前 Python 运行指定模块，返回训练进程退出码；监控 `--run` 须覆盖实际训练输出目录。窗口在训练结束后保持打开。已有运行可使用 `python -m scripts.monitor_training --run <运行或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>]` 独立打开监控；单独监控时 `--run` 与 `--experiments-root` 至少提供一项。管理目录自动发现 `seed*` 子目录，输出目录尚不存在时可先指定。窗口每两秒刷新状态和进度，从分支 `trajectories.json` 的 `step`、`loss` 或 SFT `train_history.json` 读取已有训练曲线；暂缺或不完整的记录不代表训练完成。监控只读取数据，关闭窗口不影响训练，可针对已完成目录重新打开。
+`python -m scripts.run_with_monitor --run <输出或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>] -- <训练模块> <原训练参数>` 独立启动监控窗口，并在前台以当前 Python 运行指定模块，返回训练进程退出码；监控 `--run` 须覆盖实际训练输出目录。可选 `--manager-status <状态JSON路径>` 透传到窗口：当管理器状态为 running 且 `run` 属于显式指定的 `--run` 集合时跟随该目录；手动选择历史目录暂停跟随，可通过按钮恢复，读取失败或未授权路径仅提示而不切换。窗口显示当前阶段进度，已完成轮次数以显式指定的运行目录数为分母。窗口在训练结束后保持打开。已有运行可使用 `python -m scripts.monitor_training --run <运行或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>]` 独立打开监控；单独监控时 `--run` 与 `--experiments-root` 至少提供一项。管理目录自动发现 `seed*` 子目录，输出目录尚不存在时可先指定。窗口每两秒刷新状态和进度，从分支 `trajectories.json` 的 `step`、`loss` 或 SFT `train_history.json` 读取已有训练曲线；暂缺或不完整的记录不代表训练完成。监控只读取数据，关闭窗口不影响训练，可针对已完成目录重新打开。
 
 ## 单轮 Function Calling SFT 基线
 

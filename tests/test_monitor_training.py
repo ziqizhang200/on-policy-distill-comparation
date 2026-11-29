@@ -36,3 +36,27 @@ def test_completed_teacher_counter_remains_visible(tmp_path):
     put(tmp_path/'progress.json',{'stage':'complete','completed':128,'total':128})
     x=snapshot(tmp_path)
     assert (x['label'],x['step'],x['total'])==('已完成',128,128)
+
+def test_manager_follow_accepts_only_explicit_paths_and_transient_failure(tmp_path):
+    from scripts.monitor_training import manager_view
+    status=tmp_path/'manager.json'; a=tmp_path/'a'; b=tmp_path/'b'
+    put(status,{'status':'running','seed':42,'run':str(a),'completed':[]})
+    data,error=manager_view(status,[a,b]); assert not error and data['resolved_run']==str(a.resolve())
+    put(status,{'status':'running','seed':43,'run':str(b),'completed':[42]})
+    data,error=manager_view(status,[a,b]); assert not error and data['resolved_run']==str(b.resolve())
+    put(status,{'status':'running','run':str(tmp_path/'outside')}); assert manager_view(status,[a,b])[0] is None
+    status.write_text('{',encoding='utf-8'); assert manager_view(status,[a,b])[1]
+    put(status,{'status':'failed','error':'failure','completed':[]}); data,error=manager_view(status,[a,b]); assert not error and data['status']=='failed' and data['resolved_run'] is None
+    put(status,{'status':'complete','completed':[]}); assert manager_view(status,[a,b])[0]['status']=='complete'
+
+def test_curve_placeholder_explains_pretraining():
+    from scripts.monitor_training import empty_curve_message
+    assert '训练尚未开始' in empty_curve_message('starting_student_evaluation')
+    assert '首条' in empty_curve_message('training')
+    assert '失败' in empty_curve_message('failed')
+
+def test_stage_labels_are_readable_and_unknown_not_fabricated():
+    from scripts.monitor_training import stage_label
+    assert stage_label('starting_student_evaluation') == '起始学生评测'
+    assert stage_label('training') == '训练'
+    assert stage_label('custom') == 'custom'

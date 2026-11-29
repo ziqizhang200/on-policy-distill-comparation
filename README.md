@@ -50,7 +50,7 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 & 'D:\opdistill\envs\opdistill\python.exe' -m scripts.run_with_monitor --run 'D:\opdistill\runs\sft-4b-pilot-001' -- scripts.run_sft_baseline --config configs/sft_baseline_4b_smoke.json --data 'D:\opdistill\data\xlam_function_calling_60k.json' --output 'D:\opdistill\runs\sft-4b-pilot-001'
 ```
 
-重复 `--run <目录>` 可列出多个运行，管理目录可自动发现其 seed 子目录；可选 `--experiments-root <目录>` 发现已有实验。监控窗口独立于训练，关闭窗口不会停止训练，训练结束后窗口保持打开。对已启动或已完成的运行，可在项目根目录单独执行 `python -m scripts.monitor_training --run <运行目录>` 重新查看。详见 [公共接口](Interface.md)。
+重复 `--run <目录>` 可列出多个运行；串行管理器可增加 `--manager-status <状态JSON路径>` 自动跟随其 `run` 指向的运行，该路径必须与显式 `--run` 之一一致。手动选择历史运行会暂停跟随，可按“跟随当前任务”恢复。管理目录可自动发现其 seed 子目录；可选 `--experiments-root <目录>` 发现已有实验。监控窗口独立于训练，关闭窗口不会停止训练，训练结束后窗口保持打开。对已启动或已完成的运行，可在项目根目录单独执行 `python -m scripts.monitor_training --run <运行目录>` 重新查看。详见 [公共接口](Interface.md)。
 
 默认配置固定了 4B 模型版本、NF4、LoRA、随机种子与 8 个更新步，只适合流程试跑。随机模型及合成数据的 CUDA 流程检查使用仓库外的单独配置。运行生成配置、环境和数据哈希、划分与超长样本记录、训练日志、LoRA adapter、原始预测和指标，详情见 [公共接口](Interface.md)。该流程不执行真实工具；指标是生成文本的结构和与标注的有序精确匹配。正式比较前需固定数据版本、划分、模型版本、预算和评测，并记录干净的代码版本。环境验收中的随机微型 Qwen3 和 NF4 线性层只检查计算栈，不作为模型质量或显存预算结论。
 

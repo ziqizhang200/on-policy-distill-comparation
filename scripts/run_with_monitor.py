@@ -12,6 +12,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run',type=Path,action='append',required=True,help='Output directory to monitor; may repeat')
     parser.add_argument('--experiments-root',type=Path,help='Optional directory of experiment runs')
+    parser.add_argument('--manager-status',type=Path,help='Manager status JSON for following the active run')
     parser.add_argument('training',nargs=argparse.REMAINDER,help='-- followed by Python module and its existing arguments')
     args=parser.parse_args(argv)
     training=args.training
@@ -24,6 +25,7 @@ def main(argv=None):
     command=[gui_python,'-m','scripts.monitor_training']
     for path in args.run: command.extend(['--run',str(path)])
     if args.experiments_root: command.extend(['--experiments-root',str(args.experiments_root)])
+    if args.manager_status: command.extend(['--manager-status',str(args.manager_status)])
     # A separate process keeps the read-only window open after training exits.
     subprocess.Popen(command,close_fds=True)
     return subprocess.run([sys.executable,'-m',*training],check=False).returncode
