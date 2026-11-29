@@ -40,7 +40,7 @@ xLAM 的参数类型支持简单类型、`optional` 修饰及安全解析的嵌�
 
 `progress.json` 通过同目录临时文件原子替换，严格禁止 NaN/Inf；记录 UTC 时间、阶段、完成状态、训练步、最近损失与梯度、当前和峰值显存，以及失败信息。`train_history.json`、`base_predictions.json`、`predictions.json` 是完成阶段写出的标准 JSON 数组，原 JSONL 同时保留。`metrics.json` 记录生成划分和 `adapter_reloaded`，后者表示从保存目录重载后才生成评估结果。
 
-## 在线蒸馏配对试跑（待执行）
+## 在线蒸馏配对试跑
 
 `python -m scripts.run_opd_pilot --config <JSON> --data <数据> --adapter <学生SFT adapter> --baseline <学生SFT运行目录> --teacher-run <教师SFT运行目录> --output <空目录>`。固定配置分别记录教师、学生的模型及修订，数据版本，学习率、步数、长度限制、生成上限和种子。教师运行必须已完成64步、训练历史有限、保存 adapter 重载、验证集32条配对且联合精确匹配未下降；还核对 clean Git、数据哈希、配置、验证预测与重建数据。学生 adapter 与指定基线运行文件逐项哈希一致。输入不满足条件时停止，状态记录失败。
 
@@ -48,7 +48,7 @@ xLAM 的参数类型支持简单类型、`optional` 修饰及安全解析的嵌�
 
 在线轨迹按学生当前策略采样，`temperature=1`、`top_k=0`、`top_p=1`，rollout 上限与评估上限分开。每条轨迹记录完整提示 ID 和哈希、生成 ID、预测位置及动作的师生 log probability、解析得分、loss 和梯度；EOS 在生成时出现则包含在监督位置内。对长度为 P 的提示和 T 个动作，位置为 `[P-1, P+T-2]`，目标为各位置全词表 `KL(student || teacher)` 的 FP32 均值；教师冻结。首步使用真实轨迹分别对师生验证定长替换目标及后续 token 后的因果不变性，并比较批量和单独选择的位置；固定形状检查失败时停止。截短前缀引起的 logits 与概率偏差作为诊断记录，不单独作为失败条件；实际 BF16 差异与显存消耗仍待测。
 
-输出包括原子更新的严格 JSON `progress.json`、`status.json`、`selection.json`、`provenance.json`、`teacher_gate.json`、`starting_predictions.json` 及 `starting_metrics.json`，以及分支目录下的 `trajectories.json`、`training_metrics.json`、`adapter/`、`predictions.json` 和 `metrics.json`。进度在每步训练和每条评估后更新；失败时保留已有文件并写失败状态，重试须使用新目录。训练及评估分别记录耗时与 CUDA 峰值，评测结果含分子和分母以及相对起始学生的配对计数。该试跑尚待实际执行与验收。
+输出包括原子更新的严格 JSON `progress.json`、`status.json`、`selection.json`、`provenance.json`、`teacher_gate.json`、`starting_predictions.json` 及 `starting_metrics.json`，以及分支目录下的 `trajectories.json`、`training_metrics.json`、`adapter/`、`predictions.json` 和 `metrics.json`。进度在每步训练和每条评估后更新；失败时保留已有文件并写失败状态，重试须使用新目录。训练及评估分别记录耗时与 CUDA 峰值，评测结果含分子和分母以及相对起始学生的配对计数。已执行的试跑及其范围以 STAGE.md 的实验记录为准；新增散度目标的 GPU 对照尚未运行。
 
 `eval_offset` 为可选非负整数，默认 0；在验证集固定洗牌并排除已有验证 ID 与长度不合格样本之后，跳过前 N 个合格样本，再选取 `eval_samples` 个。`selection.json` 记录偏移值和跳过的 ID；不访问测试集。
 
@@ -68,3 +68,8 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 ### 冻结教师的固定样本比较
 
 `python -m scripts.evaluate_opd_teacher --run <已完成等 token 测试运行> --data <原数据文件> --teacher-run <原教师运行> --output <空目录> --seed <非负整数>` 只重建来源运行 `selection.json` 已锁定的测试 ID，不另选样本。它检查来源完成状态、数据哈希、模型与教师 adapter 哈希、各分支 ID 和目标对齐及评分可复现；重新划分后再核对 ID 和目标。师生 tokenizer 及固定版本生成默认设置须一致；使用与学生相同的 `evaluate_generation`，显式 `do_sample=False` 和原运行 `max_new_tokens`。输出严格 JSON 的状态、进度、来源及哈希、教师逐条预测、分项指标、相对三个学生分支的配对计数、耗时和 CUDA 峰值；失败保留已有记录。此入口尚未真实模型验收，精确匹配不代表工具执行或语义正确性。
+
+
+### 全词表散度目标
+
+`student_teacher_divergence(student_logits, teacher_logits, *, divergence="reverse_kl", forward_weight=0.5)` 输入相同非空 `[T,V]` 有限 logits，FP32 温度 1 计算并按位置平均；教师 logits 停梯度。`reverse_kl` 为 KL(学生||教师)，`forward_kl` 为 KL(教师||学生)，`js` 为两分布对等混合的标准 Jensen–Shannon 散度，`mixed_kl` 为 `forward_weight * forward_kl + (1-forward_weight) * reverse_kl`，权重须有限且在 [0,1]。旧 `student_teacher_kl` 保持反向 KL。OPD JSON 可选 `divergence` 和 `forward_weight`，缺省分别为 `reverse_kl`、0.5；有效值写入运行配置和 OPD 训练指标。位置选择、轨迹、归一化范围及 SFT 控制不随目标切换。

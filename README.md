@@ -73,11 +73,11 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 
 运行中 `progress.json` 是实时更新的标准 JSON，包含阶段、步数、损失、梯度和显存；完成时还生成 `train_history.json`、`base_predictions.json` 和 `predictions.json` 数组，保留原有 JSONL。失败时进度文件记录错误。
 
-## 在线蒸馏试跑（待执行）
+## 在线蒸馏试跑
 
 `python -m scripts.run_with_monitor --run <空输出目录> -- scripts.run_opd_pilot --config configs/opd_pilot_06b_4b.json --data <数据文件> --adapter <已完成的0.6B SFT adapter目录> --baseline <对应SFT运行目录> --teacher-run <已完成的4B教师SFT运行目录> --output <空输出目录>`。在 CUDA BF16 环境中使用；输入、模型及 teacher adapter 均须可访问。教师运行必须通过完成状态、64步有限训练、保存后重载、32条验证集配对结果不退化等检查，否则停止。学生控制组与 OPD 从相同已保存 SFT adapter、相同训练 ID 和优化步数开始；两组训练均禁用 dropout，监督 token 预算不相同。评估使用从验证集确定性选出的16条，排除已有学生与教师验证 ID，不使用测试集；先在同一批样本上重评起始学生。生成的工具调用仅作为文本解析，绝不执行。
 
-试跑输出为仓库外的空目录，`progress.json` 在每步或每条评测后原子更新；`status.json` 标示完成或失败。`selection.json`、`provenance.json`、各分支 `trajectories.json`、`predictions.json`、`metrics.json` 和 adapter 可用于追溯；中途失败可能留下不完整记录。该入口尚未在真实师生联合负载下验收，不代表蒸馏或显存结果。
+试跑输出为仓库外的空目录，`progress.json` 在每步或每条评测后原子更新；`status.json` 标示完成或失败。`selection.json`、`provenance.json`、各分支 `trajectories.json`、`predictions.json`、`metrics.json` 和 adapter 可用于追溯；中途失败可能留下不完整记录。已执行的师生试跑见 STAGE.md；新增散度目标的 GPU 对照尚未运行。
 
 配置 `configs/opd_validation_06b_4b.json` 将每组更新步数设为 16、rollout 上限设为 128，并在同一验证选择顺序中跳过前 16 个合格样本后选取 64 条；此配置用于后续验证，实际结果以运行记录为准。
 
@@ -91,3 +91,8 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 `configs/opd_matched_tokens_heldout_06b_4b.json` 是后续待确认的同数据集留出对照配置，尚未选取新测试样本或运行。32 步验证完成并锁定方案后，调用上述 OPD 入口时须追加 `--exclude-test-run D:\opdistill\experiments\opd_heldout_36da947_seed42`，并分别以 `--trial-seed 42`、`43`、`44` 和各自空输出目录运行；参数可重复传入，以排除其他已完成测试运行。该配置锁定此前 96 条测试样本的来源文件哈希，还排除学生基线用过的 64 条；三次使用同一评测顺序。它是 xLAM 内未用样本，不是外部基准，模型预训练数据是否包含相关内容未知。仅完成验证及方案确认后才应使用测试集，结果和配置的边界见 [公共接口](Interface.md)。
 
 后续若需在已完成的等 token 测试运行相同样本上比较冻结教师，可使用 `python -m scripts.evaluate_opd_teacher --run <已完成运行目录> --data <原数据文件> --teacher-run <原教师运行目录> --output <新空目录> --seed 42`。该入口严格使用原运行已锁定的样本与评测生成设置，保存教师预测和逐条配对指标；其输出仍是结构化精确匹配，不执行工具。入口尚未进行真实模型验收，不会自行选取测试样本。
+
+
+## 散度对照
+
+OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三项对应 `configs/divergence_*_matched_06b_4b.json`，仅改变目标和显式混合权重。固定权重双向 KL 混合是首个待验证改进原型，单散度对照用于设计与消融；后续依据损失与梯度分析调整混合或平滑机制，其效果尚未经 GPU 训练验证。CPU 数值及梯度检查：`python -m pytest tests/test_divergence.py tests/test_opd.py`；真实模型训练仍需已验收的 CUDA 环境；每个目标及每个种子通过 `--output` 指向不同的空目录，避免覆盖已有结果。

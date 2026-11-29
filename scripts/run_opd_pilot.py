@@ -19,7 +19,7 @@ from peft import PeftModel, prepare_model_for_kbit_training
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, set_seed
 
 from src.baseline_data import prepare_splits, read_rows, score_output
-from src.opd import action_logits, student_teacher_kl
+from src.opd import action_logits, student_teacher_divergence, validate_divergence
 from src.json_io import write_json_atomic
 from scripts.run_sft_baseline import (aggregate_scores, encode_sample, evaluate_generation,
                                       git_state, paired_joint_counts, tensor_batch)
@@ -288,6 +288,10 @@ def mask_sft_labels(encoded, selected):
 
 
 def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_runs=()):
+    config = dict(config)
+    config.setdefault('divergence', 'reverse_kl')
+    config.setdefault('forward_weight', 0.5)
+    validate_divergence(config['divergence'], config['forward_weight'])
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError('CUDA with BF16 support is required')
     if output.exists() and any(output.iterdir()):
@@ -451,9 +455,9 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                         matching_rows.append(selection)
                         write_json(output / 'matching.json', matching_rows)
                         selected = selection['opd_action_indices']
-                        loss = student_teacher_kl(student_logits[selected], teacher_logits[selected])
+                        loss = student_teacher_divergence(student_logits[selected], teacher_logits[selected], divergence=config['divergence'], forward_weight=config['forward_weight'])
                     else:
-                        loss = student_teacher_kl(student_logits, teacher_logits)
+                        loss = student_teacher_divergence(student_logits, teacher_logits, divergence=config['divergence'], forward_weight=config['forward_weight'])
                     student_action_lp = torch.log_softmax(student_logits.detach().float(), -1).gather(1, actions[:, None]).squeeze(1)
                     teacher_action_lp = torch.log_softmax(teacher_logits.float(), -1).gather(1, actions[:, None]).squeeze(1)
                     text = student_tok.decode(actions, skip_special_tokens=True)
@@ -520,7 +524,9 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
         train_metrics = {'steps': config['max_steps'], 'target_tokens': target_tokens,
             'elapsed_seconds': time.monotonic()-start, 'peak_allocated_bytes': torch.cuda.max_memory_allocated(),
             'peak_reserved_bytes': torch.cuda.max_memory_reserved(), 'model_mode': 'eval with gradients',
-            'optimizer': 'AdamW', 'learning_rate': config['learning_rate'], 'teacher_gradients': False if teacher is not None else None}
+            'optimizer': 'AdamW', 'learning_rate': config['learning_rate'], 'teacher_gradients': False if teacher is not None else None,
+            'divergence': config['divergence'] if branch == 'opd' else None,
+            'forward_weight': config['forward_weight'] if branch == 'opd' else None}
         write_json(branch_dir / 'training_metrics.json', train_metrics)
         del optimizer, model, teacher
         release()
