@@ -61,6 +61,8 @@
 
 ## 重要设计决策
 
+- 2026-11-29 文献排查：[ToDi](https://aclanthology.org/2025.emnlp-main.409/)（EMNLP 2025）已经报告低估/高估对应的前向/反向 KL 互补梯度，并用师生概率比在词表项上自适应混合；[Entropy-Aware OPD](https://proceedings.mlr.press/v306/jin26e.html)（ICML 2026）按教师熵加前向 KL，[DrOPD](https://arxiv.org/abs/2610.19572)（2026 预印本）按 JS 散度选位加前向 KL。[Shen 等](https://arxiv.org/abs/2607.07050v6)的多教师工具调用工作研究决策位置、学生感知支持与损失整形；[ActionOPD](https://arxiv.org/abs/2610.19820) 已探讨工具调用的语义动作级在线蒸馏。固定权重混合 KL 与本项目固定前缀梯度现象作为基线/复核。候选问题收窄为：工具调用中，预先定义的函数名、参数键和值角色是否能在控制师生分歧及平均前向权重后提供额外信息，并减少可复核的字段错误。与角色打乱、仅分歧路由及固定权重同预算对照后方可判断；当前待实验验证，不宣称新颖。
+
 - 本机先采用 Windows 原生单 GPU PyTorch + Transformers + PEFT + bitsandbytes；环境及主要缓存位于 `D:\opdistill`，不将模型、数据、缓存和本机安装包纳入 Git。
 - 保留已验证可用的驱动和 Toolkit，不为安装环境升级或重装；vLLM、FlashAttention、DeepSpeed 的 Linux 栈单独评估，不将本机环境验收写成正式实验结果。
 
