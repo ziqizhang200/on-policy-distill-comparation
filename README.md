@@ -100,3 +100,5 @@ OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三�
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成的16轨迹运行目录> --teacher-run <教师运行目录> --student-adapter <起始学生adapter目录> --output <新空目录> [--date YYYY-MM-DD]` 在相同历史轨迹上重放冻结师生，比较四种全词表目标对学生 logits 的梯度。默认日期为中国标准时间当前日期；输出严格 JSON，保留来源哈希和逐位置数据。该诊断不执行训练，轨迹内位置相关，不能据此推断下游收益。
+
+固定监督位置的小规模散度对照使用 `configs/2026-11-29-fixed-quota-reverse_kl-pilot.json` 与 `configs/2026-11-29-fixed-quota-mixed_kl-pilot.json`：每步各选 16 个监督位置、16 步；当轨迹或标签不足 16 个时试验失败并保留记录。对照需明确排除先前使用的测试样本，记录每组实际配额与轨迹；等监督位置并不等于等计算。

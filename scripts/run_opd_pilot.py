@@ -261,10 +261,16 @@ def smoke_prefix(model, ids, prompt_length, action_count):
             'prefix_comparison_is_diagnostic': True}
 
 
-def matching_selection(labels, action_count, trial_seed, step):
+def matching_selection(labels, action_count, trial_seed, step, fixed_quota=None):
     """Choose target indices with independent RNGs; label indices are unshifted."""
     valid = [i for i, label in enumerate(labels) if i > 0 and label != -100]
     quota = min(action_count, len(valid))
+    if fixed_quota is not None:
+        if isinstance(fixed_quota, bool) or not isinstance(fixed_quota, int) or fixed_quota < 1:
+            raise ValueError('Fixed supervised quota must be a positive integer')
+        if quota < fixed_quota:
+            raise ValueError(f'Fixed supervised quota {fixed_quota} exceeds available positions: OPD={action_count}, SFT={len(valid)}')
+        quota = fixed_quota
     if quota < 1:
         raise ValueError('Matching requires at least one target in each branch')
     def choose(population, branch):
@@ -304,6 +310,9 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
             raise ValueError(f'{key} must be a non-negative integer')
     if not isinstance(config.get('match_supervised_tokens', False), bool):
         raise ValueError('match_supervised_tokens must be boolean')
+    fixed_quota = config.get('fixed_supervised_tokens')
+    if fixed_quota is not None and (isinstance(fixed_quota, bool) or not isinstance(fixed_quota, int) or fixed_quota < 1 or not config.get('match_supervised_tokens', False)):
+        raise ValueError('fixed_supervised_tokens requires matching and a positive integer')
     if not isinstance(config.get('require_test_exclusions', False), bool):
         raise ValueError('require_test_exclusions must be boolean')
     if (exclude_test_runs or config.get('require_test_exclusions') or config.get('required_test_selection_sha256')) and config.get('eval_split', 'validation') != 'test':
@@ -450,7 +459,7 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                         teacher_logits = teacher(input_ids=sequence, use_cache=False, logits_to_keep=positions).logits[0]
                     student_logits = model(input_ids=sequence, use_cache=False, logits_to_keep=positions).logits[0]
                     if matching:
-                        selection = matching_selection(encoded['labels'], count, config.get('trial_seed', config['seed']), step)
+                        selection = matching_selection(encoded['labels'], count, config.get('trial_seed', config['seed']), step, fixed_quota)
                         selection.update(step=step, id=sample['id'])
                         matching_rows.append(selection)
                         write_json(output / 'matching.json', matching_rows)
@@ -477,7 +486,7 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                         selection = matching_rows[step - 1]
                         if selection['step'] != step or selection['id'] != sample['id']:
                             raise ValueError('Matching replay sample order differs')
-                        if selection != {**matching_selection(encoded['labels'], selection['opd_raw_tokens'], config.get('trial_seed', config['seed']), step), 'step': step, 'id': sample['id']}:
+                        if selection != {**matching_selection(encoded['labels'], selection['opd_raw_tokens'], config.get('trial_seed', config['seed']), step, fixed_quota), 'step': step, 'id': sample['id']}:
                             raise ValueError('Matching replay selection differs')
                         masked = mask_sft_labels(encoded, selection['sft_label_indices'])
                         count = sum(x != -100 for x in masked['labels'][1:])

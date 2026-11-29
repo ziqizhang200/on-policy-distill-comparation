@@ -221,3 +221,19 @@ def test_completed_test_exclusions_fail_closed_and_select_disjoint(tmp_path, mon
     write('selection.json', {'eval_split': 'test', 'eval_ids': [101, 101]})
     with pytest.raises(ValueError, match='selection is invalid'):
         runner.validate_test_exclusions([prior], cfg, 'datahash', 'splithash', test_ids)
+
+
+def test_fixed_matching_quota_and_short_trajectory_failure():
+    from scripts.run_opd_pilot import matching_selection
+    labels = [-100] + list(range(20))
+    fixed = matching_selection(labels, 25, 42, 1, 16)
+    assert fixed['quota'] == len(fixed['opd_action_indices']) == len(fixed['sft_label_indices']) == 16
+    assert fixed == matching_selection(labels, 25, 42, 1, 16)
+    assert matching_selection(labels, 25, 42, 1)['quota'] == 20
+    for invalid in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match='positive integer'):
+            matching_selection(labels, 25, 42, 1, invalid)
+    with pytest.raises(ValueError, match='exceeds available positions'):
+        matching_selection(labels, 15, 42, 1, 16)
+    with pytest.raises(ValueError, match='exceeds available positions'):
+        matching_selection([-100] + list(range(15)), 25, 42, 1, 16)

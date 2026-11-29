@@ -77,3 +77,5 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。
+
+`fixed_supervised_tokens` 可选正整数，须启用 `match_supervised_tokens`。指定后每个训练样本的 OPD 与 SFT 均按原确定性规则选取该数量的监督位置；任一分支可用位置不足时立即失败，不替换样本或截断轨迹。省略时仍使用旧的逐步最小值规则。此固定预算不代表相同计算量。
