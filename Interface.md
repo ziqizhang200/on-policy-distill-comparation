@@ -12,6 +12,10 @@
 
 环境验收 JSON 包括 `status`、`scope`、`python`、`python_executable`、`platform`、`cudnn`、`gpu`、`gpu_memory_bytes`、`torch_cuda_runtime`、`nf4_linear_forward_input_backward`、`bf16`、`cuda_matmul_backward`、`random_qwen3_lora_optimizer_step`、`qwen3_logits_shape`、`qwen3_loss`、`pip_check` 和 `packages`。其中随机 Qwen3 输入为 int64 `[2,16]` token IDs，logits 为 BF16 `[2,16,256]`；模型随机初始化且不下载权重，LoRA 可训练参数必须有有限梯度且 optimizer step 后至少一项更新。另外检查 bitsandbytes NF4 Linear4bit 的 BF16 输入 `[2,64]` 到输出 `[2,32]` 的前向和输入梯度有限且非零。该 JSON 仅用于环境验收，不是正式实验结果格式。
 
+## 训练监控 CLI
+
+`python -m scripts.run_with_monitor --run <输出或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>] -- <训练模块> <原训练参数>` 独立启动监控窗口，并在前台以当前 Python 运行指定模块，返回训练进程退出码；监控 `--run` 须覆盖实际训练输出目录。窗口在训练结束后保持打开。已有运行可使用 `python -m scripts.monitor_training --run <运行或管理目录> [--run <另一目录> ...] [--experiments-root <实验根目录>]` 独立打开监控；单独监控时 `--run` 与 `--experiments-root` 至少提供一项。管理目录自动发现 `seed*` 子目录，输出目录尚不存在时可先指定。窗口每两秒刷新状态和进度，从分支 `trajectories.json` 的 `step`、`loss` 或 SFT `train_history.json` 读取已有训练曲线；暂缺或不完整的记录不代表训练完成。监控只读取数据，关闭窗口不影响训练，可针对已完成目录重新打开。
+
 ## 单轮 Function Calling SFT 基线
 
 在仓库根目录使用 `python -m scripts.run_sft_baseline --config <JSON 配置> --data <JSON 或 JSONL> --output <空目录>`。运行要求支持 BF16 的 CUDA GPU、可加载指定版本的 Qwen 模型与 tokenizer，并使用现有 Windows 依赖环境。目录已经存在且非空时拒绝覆盖；失败的运行可能留下部分记录，重试需使用新的空目录。

@@ -43,10 +43,14 @@ powershell -File scripts/setup_windows.ps1 -Root D:\opdistill
 
 在项目根目录使用已验收的 Windows 环境运行试跑。以下路径是示例，`--data` 必须指向取得授权的真实数据文件，输出目录须为空：
 
+使用训练启动器同时打开可见的只读监控窗口，`--run` 须指向训练的输出目录；`--` 后填写原训练模块和参数：
+
 ```powershell
 $env:HF_HOME = 'D:\opdistill\hf-cache'
-& 'D:\opdistill\envs\opdistill\python.exe' -m scripts.run_sft_baseline --config configs/sft_baseline_4b_smoke.json --data 'D:\opdistill\data\xlam_function_calling_60k.json' --output 'D:\opdistill\runs\sft-4b-pilot-001'
+& 'D:\opdistill\envs\opdistill\python.exe' -m scripts.run_with_monitor --run 'D:\opdistill\runs\sft-4b-pilot-001' -- scripts.run_sft_baseline --config configs/sft_baseline_4b_smoke.json --data 'D:\opdistill\data\xlam_function_calling_60k.json' --output 'D:\opdistill\runs\sft-4b-pilot-001'
 ```
+
+重复 `--run <目录>` 可列出多个运行，管理目录可自动发现其 seed 子目录；可选 `--experiments-root <目录>` 发现已有实验。监控窗口独立于训练，关闭窗口不会停止训练，训练结束后窗口保持打开。对已启动或已完成的运行，可在项目根目录单独执行 `python -m scripts.monitor_training --run <运行目录>` 重新查看。详见 [公共接口](Interface.md)。
 
 默认配置固定了 4B 模型版本、NF4、LoRA、随机种子与 8 个更新步，只适合流程试跑。随机模型及合成数据的 CUDA 流程检查使用仓库外的单独配置。运行生成配置、环境和数据哈希、划分与超长样本记录、训练日志、LoRA adapter、原始预测和指标，详情见 [公共接口](Interface.md)。该流程不执行真实工具；指标是生成文本的结构和与标注的有序精确匹配。正式比较前需固定数据版本、划分、模型版本、预算和评测，并记录干净的代码版本。环境验收中的随机微型 Qwen3 和 NF4 线性层只检查计算栈，不作为模型质量或显存预算结论。
 
@@ -71,7 +75,7 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 
 ## 在线蒸馏试跑（待执行）
 
-`python -m scripts.run_opd_pilot --config configs/opd_pilot_06b_4b.json --data <数据文件> --adapter <已完成的0.6B SFT adapter目录> --baseline <对应SFT运行目录> --teacher-run <已完成的4B教师SFT运行目录> --output <空目录>`。在 CUDA BF16 环境中使用；输入、模型及 teacher adapter 均须可访问。教师运行必须通过完成状态、64步有限训练、保存后重载、32条验证集配对结果不退化等检查，否则停止。学生控制组与 OPD 从相同已保存 SFT adapter、相同训练 ID 和优化步数开始；两组训练均禁用 dropout，监督 token 预算不相同。评估使用从验证集确定性选出的16条，排除已有学生与教师验证 ID，不使用测试集；先在同一批样本上重评起始学生。生成的工具调用仅作为文本解析，绝不执行。
+`python -m scripts.run_with_monitor --run <空输出目录> -- scripts.run_opd_pilot --config configs/opd_pilot_06b_4b.json --data <数据文件> --adapter <已完成的0.6B SFT adapter目录> --baseline <对应SFT运行目录> --teacher-run <已完成的4B教师SFT运行目录> --output <空输出目录>`。在 CUDA BF16 环境中使用；输入、模型及 teacher adapter 均须可访问。教师运行必须通过完成状态、64步有限训练、保存后重载、32条验证集配对结果不退化等检查，否则停止。学生控制组与 OPD 从相同已保存 SFT adapter、相同训练 ID 和优化步数开始；两组训练均禁用 dropout，监督 token 预算不相同。评估使用从验证集确定性选出的16条，排除已有学生与教师验证 ID，不使用测试集；先在同一批样本上重评起始学生。生成的工具调用仅作为文本解析，绝不执行。
 
 试跑输出为仓库外的空目录，`progress.json` 在每步或每条评测后原子更新；`status.json` 标示完成或失败。`selection.json`、`provenance.json`、各分支 `trajectories.json`、`predictions.json`、`metrics.json` 和 adapter 可用于追溯；中途失败可能留下不完整记录。该入口尚未在真实师生联合负载下验收，不代表蒸馏或显存结果。
 
