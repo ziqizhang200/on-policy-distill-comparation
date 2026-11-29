@@ -73,3 +73,7 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 ### 全词表散度目标
 
 `student_teacher_divergence(student_logits, teacher_logits, *, divergence="reverse_kl", forward_weight=0.5)` 输入相同非空 `[T,V]` 有限 logits，FP32 温度 1 计算并按位置平均；教师 logits 停梯度。`reverse_kl` 为 KL(学生||教师)，`forward_kl` 为 KL(教师||学生)，`js` 为两分布对等混合的标准 Jensen–Shannon 散度，`mixed_kl` 为 `forward_weight * forward_kl + (1-forward_weight) * reverse_kl`，权重须有限且在 [0,1]。旧 `student_teacher_kl` 保持反向 KL。OPD JSON 可选 `divergence` 和 `forward_weight`，缺省分别为 `reverse_kl`、0.5；有效值写入运行配置和 OPD 训练指标。位置选择、轨迹、归一化范围及 SFT 控制不随目标切换。
+
+### 固定前缀散度诊断
+
+`python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。
