@@ -78,6 +78,8 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 
 采样目标使用配置 `divergence="ssa"` 或 `"sampled_reverse_kl"`，`ssa_tau` 默认 1.0。二者对学生采样响应的全部位置计算，拒绝启用 `match_supervised_tokens`；采样参数为 temperature=1、top_k=0、top_p=1。令 δ=log πS(y_t)−log πT(y_t)，以整条工具调用的 `joint_match` 为二值门控：仅 SSA 在整条正确且 δ>0 时取 c=τδ/(δ+τ)，其余情况 c=δ。损失为响应位置上 `stopgrad(c)·log πS(y_t)` 的均值；`sampled_reverse_kl` 是相同采样梯度估计的配对对照，与全词表 `reverse_kl` 不同。该迁移依据 Liu 等 [Student Decisions Also Matter in On-Policy Distillation](https://arxiv.org/pdf/2612.01081) 算法 1、式 3–9；按响应长度平均是本项目约定。轨迹日志 `sampled_objective` 记录 `correct`、`conflict_count`、`anchored_count`、`tau` 及逐 token 的 `delta`、`signal`。部分错误轨迹的成分级保护待验证。
 
+`divergence="opdvr"` 按 Lin 等 [OPDVR](https://arxiv.org/abs/2608.24696) 第 4.2—4.3 节采用采样目标：整条响应正确时 c=min(δ,0)，错误时 c=max(δ,0)，同样使用停梯度系数与完整响应位置。项目以工具调用 `joint_match` 替代数学答案正确性，按响应长度取均值；不添加 KL 或 GRPO 项。沿用采样设置且不允许匹配监督 token。日志额外记录 `removed_nonzero_count`，表示被置零的非零项数；效果待实验验证。
+
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。

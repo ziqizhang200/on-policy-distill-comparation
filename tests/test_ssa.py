@@ -58,3 +58,32 @@ def test_rollout_route_uses_strict_score_and_causally_shifted_actions():
     _, scores, diag = sampled_rollout_objective(q, p, actions, text.replace('1', '2'), sample, config)
     assert not scores['joint_match'] and diag['anchored_count'] == 0
     assert diag['signal'] == pytest.approx([2., 2.])
+
+
+@pytest.mark.parametrize('correct,expected', [(True, [0., -2., 0.]), (False, [2., 0., 0.])])
+def test_opdvr_gates_both_signs_and_detaches(correct, expected):
+    q = torch.tensor([[2., 0.], [0., 2.], [0., 0.]], requires_grad=True)
+    p = torch.tensor([[0., 2.], [2., 0.], [0., 0.]], requires_grad=True)
+    actions = torch.tensor([0, 0, 0])
+    loss, diag = sampled_action_loss(q, p, actions, objective='opdvr', correct=correct)
+    logq = q.log_softmax(-1).gather(1, actions[:, None]).squeeze(1)
+    reference = (logq * torch.tensor(expected)).mean()
+    assert loss.item() == pytest.approx(reference.item())
+    assert torch.allclose(torch.autograd.grad(loss, q, retain_graph=True)[0], torch.autograd.grad(reference, q)[0])
+    loss.backward()
+    assert p.grad is None and diag['removed_nonzero_count'] == 1
+    assert diag['signal'] == pytest.approx(expected)
+
+
+def test_opdvr_rollout_gate_and_zero_gradient():
+    from scripts.run_opd_pilot import sampled_rollout_objective
+    q = torch.tensor([[2., 0.]], requires_grad=True)
+    p = torch.tensor([[0., 2.]])
+    sample = {'calls': [{'name': 'f', 'arguments': {}}]}
+    config = {'divergence': 'opdvr', 'ssa_tau': 1.}
+    text = '<tool_call>{"name":"f","arguments":{}}</tool_call>'
+    loss, scores, diag = sampled_rollout_objective(q, p, torch.tensor([0]), text, sample, config)
+    loss.backward()
+    assert scores['joint_match'] and diag['removed_nonzero_count'] == 1 and not q.grad.any()
+    _, scores, diag = sampled_rollout_objective(q, p, torch.tensor([0]), text.replace('"f"', '"g"'), sample, config)
+    assert not scores['joint_match'] and diag['removed_nonzero_count'] == 0 and diag['signal'] == pytest.approx([2.])

@@ -305,7 +305,7 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
     config = dict(config)
     config.setdefault('divergence', 'reverse_kl')
     config.setdefault('forward_weight', 0.5)
-    sampled_objective = config['divergence'] in ('ssa', 'sampled_reverse_kl')
+    sampled_objective = config['divergence'] in ('ssa', 'sampled_reverse_kl', 'opdvr')
     if sampled_objective:
         config.setdefault('ssa_tau', 1.0)
         tau = config['ssa_tau']

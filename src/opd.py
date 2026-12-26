@@ -58,7 +58,7 @@ def student_teacher_kl(student_logits, teacher_logits):
 
 def sampled_action_loss(student_logits, teacher_logits, actions, *, objective, correct, tau=1.0):
     """Score-function surrogate on sampled actions; return loss and detached diagnostics."""
-    if objective not in ('ssa', 'sampled_reverse_kl'):
+    if objective not in ('ssa', 'sampled_reverse_kl', 'opdvr'):
         raise ValueError('Unknown sampled objective')
     if isinstance(tau, bool) or not isinstance(tau, (int, float)) or not math.isfinite(tau) or tau <= 0:
         raise ValueError('tau must be positive and finite')
@@ -77,9 +77,15 @@ def sampled_action_loss(student_logits, teacher_logits, actions, *, objective, c
     anchored = conflict if objective == 'ssa' and correct else torch.zeros_like(conflict)
     signal = delta.clone()
     signal[anchored] = tau * delta[anchored] / (delta[anchored] + tau)
+    if objective == 'opdvr':
+        removed = delta > 0 if correct else delta < 0
+        signal[removed] = 0
     loss = (logq * signal).mean()
     if not torch.isfinite(loss):
         raise ValueError('non-finite sampled loss')
-    return loss, {'correct': correct, 'conflict_count': int(conflict.sum().item()),
+    diagnostics = {'correct': correct, 'conflict_count': int(conflict.sum().item()),
                   'anchored_count': int(anchored.sum().item()), 'tau': tau,
                   'delta': delta.tolist(), 'signal': signal.tolist()}
+    if objective == 'opdvr':
+        diagnostics['removed_nonzero_count'] = int(removed.sum().item())
+    return loss, diagnostics
