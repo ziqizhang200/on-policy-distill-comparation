@@ -97,6 +97,8 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 
 OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三项对应 `configs/divergence_*_matched_06b_4b.json`，仅改变目标和显式混合权重。固定权重双向 KL 混合是首个待验证改进原型，单散度对照用于设计与消融；后续依据损失与梯度分析调整混合或平滑机制，其效果尚未经 GPU 训练验证。CPU 数值及梯度检查：`python -m pytest tests/test_divergence.py tests/test_opd.py`；真实模型训练仍需已验收的 CUDA 环境；每个目标及每个种子通过 `--output` 指向不同的空目录，避免覆盖已有结果。
 
+另可设置 `divergence` 为 `ssa` 或 `sampled_reverse_kl`，比较采样梯度估计下的学生决策保护；`ssa_tau` 默认 1.0。两者使用完整 rollout 响应位置，不能启用 `match_supervised_tokens`。SSA 以整条工具调用的 `joint_match` 作为门控，部分错误轨迹的成分级保护及训练效果均待验证。公式和日志接口见 [Interface.md](Interface.md)。
+
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成的16轨迹运行目录> --teacher-run <教师运行目录> --student-adapter <起始学生adapter目录> --output <新空目录> [--date YYYY-MM-DD]` 在相同历史轨迹上重放冻结师生，比较四种全词表目标对学生 logits 的梯度。默认日期为中国标准时间当前日期；输出严格 JSON，保留来源哈希和逐位置数据。该诊断不执行训练，轨迹内位置相关，不能据此推断下游收益。

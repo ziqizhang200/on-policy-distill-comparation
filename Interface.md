@@ -72,7 +72,11 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 
 ### 全词表散度目标
 
-`student_teacher_divergence(student_logits, teacher_logits, *, divergence="reverse_kl", forward_weight=0.5)` 输入相同非空 `[T,V]` 有限 logits，FP32 温度 1 计算并按位置平均；教师 logits 停梯度。`reverse_kl` 为 KL(学生||教师)，`forward_kl` 为 KL(教师||学生)，`js` 为两分布对等混合的标准 Jensen–Shannon 散度，`mixed_kl` 为 `forward_weight * forward_kl + (1-forward_weight) * reverse_kl`，权重须有限且在 [0,1]。旧 `student_teacher_kl` 保持反向 KL。OPD JSON 可选 `divergence` 和 `forward_weight`，缺省分别为 `reverse_kl`、0.5；有效值写入运行配置和 OPD 训练指标。位置选择、轨迹、归一化范围及 SFT 控制不随目标切换。
+`student_teacher_divergence(student_logits, teacher_logits, *, divergence="reverse_kl", forward_weight=0.5)` 输入相同非空 `[T,V]` 有限 logits，FP32 温度 1 计算并按位置平均；教师 logits 停梯度。`reverse_kl` 为 KL(学生||教师)，`forward_kl` 为 KL(教师||学生)，`js` 为两分布对等混合的标准 Jensen–Shannon 散度，`mixed_kl` 为 `forward_weight * forward_kl + (1-forward_weight) * reverse_kl`，权重须有限且在 [0,1]。旧 `student_teacher_kl` 保持反向 KL。OPD JSON 可选 `divergence` 和 `forward_weight`，缺省分别为 `reverse_kl`、0.5；有效值写入运行配置和 OPD 训练指标。四种全词表目标之间切换时，位置选择、轨迹、归一化范围及 SFT 控制保持不变。
+
+### 采样目标与学生决策保护
+
+采样目标使用配置 `divergence="ssa"` 或 `"sampled_reverse_kl"`，`ssa_tau` 默认 1.0。二者对学生采样响应的全部位置计算，拒绝启用 `match_supervised_tokens`；采样参数为 temperature=1、top_k=0、top_p=1。令 δ=log πS(y_t)−log πT(y_t)，以整条工具调用的 `joint_match` 为二值门控：仅 SSA 在整条正确且 δ>0 时取 c=τδ/(δ+τ)，其余情况 c=δ。损失为响应位置上 `stopgrad(c)·log πS(y_t)` 的均值；`sampled_reverse_kl` 是相同采样梯度估计的配对对照，与全词表 `reverse_kl` 不同。该迁移依据 Liu 等 [Student Decisions Also Matter in On-Policy Distillation](https://arxiv.org/pdf/2612.01081) 算法 1、式 3–9；按响应长度平均是本项目约定。轨迹日志 `sampled_objective` 记录 `correct`、`conflict_count`、`anchored_count`、`tau` 及逐 token 的 `delta`、`signal`。部分错误轨迹的成分级保护待验证。
 
 ### 固定前缀散度诊断
 
