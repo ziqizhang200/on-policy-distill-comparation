@@ -54,3 +54,32 @@ def student_teacher_divergence(student_logits, teacher_logits, *, divergence='re
 def student_teacher_kl(student_logits, teacher_logits):
     """Backward-compatible mean KL(student || teacher)."""
     return student_teacher_divergence(student_logits, teacher_logits)
+
+
+def sampled_action_loss(student_logits, teacher_logits, actions, *, objective, correct, tau=1.0):
+    """Score-function surrogate on sampled actions; return loss and detached diagnostics."""
+    if objective not in ('ssa', 'sampled_reverse_kl'):
+        raise ValueError('Unknown sampled objective')
+    if isinstance(tau, bool) or not isinstance(tau, (int, float)) or not math.isfinite(tau) or tau <= 0:
+        raise ValueError('tau must be positive and finite')
+    if not isinstance(correct, bool):
+        raise ValueError('correct must be boolean')
+    if student_logits.ndim != 2 or student_logits.shape != teacher_logits.shape or not student_logits.numel():
+        raise ValueError('logits must have equal nonempty [T,V] shape')
+    if not torch.isfinite(student_logits).all() or not torch.isfinite(teacher_logits).all():
+        raise ValueError('non-finite logits')
+    if actions.ndim != 1 or actions.shape[0] != student_logits.shape[0] or actions.dtype != torch.long or actions.device != student_logits.device or (actions < 0).any() or (actions >= student_logits.shape[1]).any():
+        raise ValueError('actions must be valid int64 [T] indices on the logits device')
+    logq = F.log_softmax(student_logits.float(), dim=-1).gather(1, actions[:, None]).squeeze(1)
+    logp = F.log_softmax(teacher_logits.detach().float(), dim=-1).gather(1, actions[:, None]).squeeze(1)
+    delta = (logq - logp).detach()
+    conflict = delta > 0
+    anchored = conflict if objective == 'ssa' and correct else torch.zeros_like(conflict)
+    signal = delta.clone()
+    signal[anchored] = tau * delta[anchored] / (delta[anchored] + tau)
+    loss = (logq * signal).mean()
+    if not torch.isfinite(loss):
+        raise ValueError('non-finite sampled loss')
+    return loss, {'correct': correct, 'conflict_count': int(conflict.sum().item()),
+                  'anchored_count': int(anchored.sum().item()), 'tau': tau,
+                  'delta': delta.tolist(), 'signal': signal.tolist()}

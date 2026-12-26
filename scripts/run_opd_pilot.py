@@ -19,12 +19,20 @@ from peft import PeftModel, prepare_model_for_kbit_training
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, set_seed
 
 from src.baseline_data import prepare_splits, read_rows, score_output
-from src.opd import action_logits, student_teacher_divergence, validate_divergence
+from src.opd import action_logits, sampled_action_loss, student_teacher_divergence, validate_divergence
 from src.json_io import write_json_atomic
 from scripts.run_sft_baseline import (aggregate_scores, encode_sample, evaluate_generation,
                                       git_state, paired_joint_counts, tensor_batch)
 
 write_json = write_json_atomic
+
+
+def sampled_rollout_objective(student_logits, teacher_logits, actions, text, sample, config):
+    """Score the actual rollout and apply its sampled-action objective."""
+    scores = score_output(text, sample)
+    loss, diagnostics = sampled_action_loss(student_logits, teacher_logits, actions,
+        objective=config['divergence'], correct=scores['joint_match'], tau=config['ssa_tau'])
+    return loss, scores, diagnostics
 
 
 def sha256(path):
@@ -297,7 +305,16 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
     config = dict(config)
     config.setdefault('divergence', 'reverse_kl')
     config.setdefault('forward_weight', 0.5)
-    validate_divergence(config['divergence'], config['forward_weight'])
+    sampled_objective = config['divergence'] in ('ssa', 'sampled_reverse_kl')
+    if sampled_objective:
+        config.setdefault('ssa_tau', 1.0)
+        tau = config['ssa_tau']
+        if isinstance(tau, bool) or not isinstance(tau, (int, float)) or not math.isfinite(tau) or tau <= 0:
+            raise ValueError('ssa_tau must be positive and finite')
+        if config.get('match_supervised_tokens', False):
+            raise ValueError('Sampled objectives require all rollout positions')
+    else:
+        validate_divergence(config['divergence'], config['forward_weight'])
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError('CUDA with BF16 support is required')
     if output.exists() and any(output.iterdir()):
@@ -458,7 +475,13 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                         positions = torch.arange(len(prompt)-1, len(prompt)+count-1, device=device)
                         teacher_logits = teacher(input_ids=sequence, use_cache=False, logits_to_keep=positions).logits[0]
                     student_logits = model(input_ids=sequence, use_cache=False, logits_to_keep=positions).logits[0]
-                    if matching:
+                    text = student_tok.decode(actions, skip_special_tokens=True)
+                    sampled_diagnostics = None
+                    if sampled_objective:
+                        loss, parser_scores, sampled_diagnostics = sampled_rollout_objective(
+                            student_logits, teacher_logits, actions, text, sample, config)
+                    elif matching:
+                        parser_scores = score_output(text, sample)
                         selection = matching_selection(encoded['labels'], count, config.get('trial_seed', config['seed']), step, fixed_quota)
                         selection.update(step=step, id=sample['id'])
                         matching_rows.append(selection)
@@ -466,20 +489,22 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                         selected = selection['opd_action_indices']
                         loss = student_teacher_divergence(student_logits[selected], teacher_logits[selected], divergence=config['divergence'], forward_weight=config['forward_weight'])
                     else:
+                        parser_scores = score_output(text, sample)
                         loss = student_teacher_divergence(student_logits, teacher_logits, divergence=config['divergence'], forward_weight=config['forward_weight'])
                     student_action_lp = torch.log_softmax(student_logits.detach().float(), -1).gather(1, actions[:, None]).squeeze(1)
                     teacher_action_lp = torch.log_softmax(teacher_logits.float(), -1).gather(1, actions[:, None]).squeeze(1)
-                    text = student_tok.decode(actions, skip_special_tokens=True)
                     reached_eos = actions[-1].item() == student_tok.eos_token_id
                     row = {'step': step, 'id': sample['id'], 'prompt_sha256': hashlib.sha256(json.dumps(prompt).encode()).hexdigest(),
                            'prompt_tokens': len(prompt), 'prompt_token_ids': prompt, 'action_token_ids': actions.tolist(),
                            'logit_positions': list(range(len(prompt)-1, len(prompt)+count-1)),
                            'student_action_log_probs': student_action_lp.tolist(), 'teacher_action_log_probs': teacher_action_lp.tolist(),
-                           'rollout_text': text, 'parser_scores': score_output(text, sample),
+                           'rollout_text': text, 'parser_scores': parser_scores,
                            'reached_eos': reached_eos, 'token_limit_reached': count == config['rollout_max_new_tokens'] and not reached_eos,
                            'rollout_max_new_tokens': config['rollout_max_new_tokens'], 'smoke': smoke}
                     if matching:
                         row['matching'] = selection
+                    if sampled_diagnostics is not None:
+                        row['sampled_objective'] = sampled_diagnostics
                     target_tokens += selection['quota'] if matching else count
                 else:
                     if matching:
@@ -507,7 +532,7 @@ def run(config, data_path, adapter, baseline, teacher_run, output, exclude_test_
                 if not grads or any(not torch.isfinite(g).all() for g in grads):
                     raise ValueError('Missing or non-finite student gradients')
                 grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
-                if not math.isfinite(grad_norm.item()) or grad_norm.item() == 0:
+                if not math.isfinite(grad_norm.item()) or (grad_norm.item() == 0 and not (branch == 'opd' and sampled_objective)):
                     raise ValueError('Student gradient is zero or non-finite')
                 if teacher is not None and any(p.grad is not None or p.requires_grad for p in teacher.parameters()):
                     raise ValueError('Teacher is not isolated')
