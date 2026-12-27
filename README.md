@@ -99,6 +99,8 @@ OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三�
 
 另可设置 `divergence` 为 `ssa` 或 `sampled_reverse_kl`，比较采样梯度估计下的学生决策保护；`ssa_tau` 默认 1.0。两者使用完整 rollout 响应位置，不能启用 `match_supervised_tokens`。SSA 以整条工具调用的 `joint_match` 作为门控，部分错误轨迹的成分级保护及训练效果均待验证。公式和日志接口见 [Interface.md](Interface.md)。
 
+初始化规模与蒸馏目标的固定验证矩阵使用 `scripts.run_init_grid`；计划、复用条件、训练和评估接口见 [Interface.md](Interface.md)。尚未执行的分支不计为实验结果。
+
 `divergence="opdvr"` 可选择 OPDVR 的采样目标，使用完整响应及整条工具调用严格匹配门控；适配方式和日志见 [Interface.md](Interface.md)，效果待实验验证。
 
 ### 固定前缀散度诊断

@@ -80,6 +80,12 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 
 `divergence="opdvr"` 按 Lin 等 [OPDVR](https://arxiv.org/abs/2608.24696) 第 4.2—4.3 节采用采样目标：整条响应正确时 c=min(δ,0)，错误时 c=max(δ,0)，同样使用停梯度系数与完整响应位置。项目以工具调用 `joint_match` 替代数学答案正确性，按响应长度取均值；不添加 KL 或 GRPO 项。沿用采样设置且不允许匹配监督 token。日志额外记录 `removed_nonzero_count`，表示被置零的非零项数；效果待实验验证。
 
+### 初始化规模与蒸馏目标矩阵
+
+`python -m scripts.run_init_grid --mode <preflight|train|evaluate|summarize> --plan <已冻结JSON> --output <空目录>` 执行固定计划；训练和评估还需 `--init <32|64|128|256>` 与 `--branch`。训练分支为 `continued_sft`、`forward_kl`、`reverse_kl`、`js`、`sampled_reverse_kl`；评估另支持 `starting`。训练必须通过 `python -m scripts.run_with_monitor --run <输出目录> -- scripts.run_init_grid --mode train ...` 启动。每项独立加载起点，固定 256 个训练样本、seed 42 和完整响应位置；全词表目标按位置平均，采样目标沿用采样动作梯度。教师冻结，每步记录轨迹、损失、梯度及显存，完成后保存 adapter、指标与文件哈希。
+
+计划固定数据、教师、四个初始化的来源与哈希，以及由外部证据核验的训练和验证 ID。入口检查训练与既有训练集不重叠、验证与已有验证集不重叠，验证仅按提示长度筛选；每个起点及最终 adapter 在相同 128 条验证样本上贪心生成，生成上限 256。64/256 的既有采样反向 KL 及对应续训 SFT 仅在数据、ID、配置、起点、教师、轨迹和 adapter 校验通过时复用，仍须在新验证集重新评估。汇总记录各指标、相对起点与续训 SFT 的配对改善和退化、监督 token、训练时间和峰值显存；验证结果仅供开发分析。计划尚未执行，训练效果待实验验证。
+
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。
