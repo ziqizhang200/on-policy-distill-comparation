@@ -95,9 +95,11 @@ Git 仓库：
 
 在不需要并行的纯命令任务中，可将任务整体交给一个执行 Sub-Agent，不为凑并行创建空任务。
 
+主 Agent 作为高级经理，负责统筹团队、分派任务、验收成果和控制 Codex 额度消耗。用户安装并登录 Antigravity 后，先验证 Gemini Neon 可调用、权限与额度可用。此后，在用户授权和项目数据可共享的范围内，凡可由 Gemini Neon 可靠完成的执行工作（如批量代码实现、测试、资料整理、数据处理和机械操作），优先通过 Antigravity 委派给它，避免 Codex 重复执行。不得向外部模型发送密钥、凭据或未经授权的私有资料，未经用户明确同意不得产生额外付费。接入前、不可用、额度不足或任务不适合外部执行时，沿用下述 Codex 分工。思考、分析、头脑风暴、实验设计及关键判断仍须交给 GPT-6.3 Astra High 或更高等级，混合任务先拆分。
+
 开展研究前，主 Agent 先明确要回答的问题、已有证据、所需数据与算力、应读论文及各篇要核对的内容，充分推敲假设、对照与失败条件。主 Agent 负责核验与最终决策，不因节省 Token 省略必要的论证和验证。
 
-今后，思考、分析、头脑风暴、研究判断、实验设计等必须交给 GPT-6.3 Astra（`gpt-6.3-astra`，`reasoning_effort=high` 或更高）完成，禁止使用 Medium 或 Terra 承担这些工作。查配置、核对文件和执行命令等机械操作使用 GPT-6.1 Terra（`gpt-6.1-terra`，`reasoning_effort=max`）。纯代码实现可用 Terra Max 或 Astra Medium。混合任务拆分后按上述规则执行，无法拆分且涉及判断时使用 Astra High 或更高。所有使用 GPT-6.1 Terra 的场景均须使用 `max`，不得降低推理强度。不得静默降级。
+今后，思考、分析、头脑风暴、研究判断、实验设计等必须交给 GPT-6.3 Astra（`gpt-6.3-astra`，`reasoning_effort=high` 或更高）完成，禁止使用 Medium 或 Terra 承担这些工作。在 Codex 分工下，查配置、核对文件和执行命令等机械操作使用 GPT-6.1 Terra（`gpt-6.1-terra`，`reasoning_effort=max`）。纯代码实现可用 Terra Max 或 Astra Medium。混合任务拆分后按上述规则执行，无法拆分且涉及判断时使用 Astra High 或更高。所有使用 GPT-6.1 Terra 的场景均须使用 `max`，不得降低推理强度。不得静默降级。
 
 如果运行环境无法使用该配置，应说明限制，不擅自切换为其他模型或推理强度。
 
