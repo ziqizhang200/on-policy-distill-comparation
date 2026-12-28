@@ -3,10 +3,29 @@
 ## 接手前五分钟
 
 1. 先读 [AGENTS.md](AGENTS.md)、[README.md](README.md)、[STAGE.md](STAGE.md)、[Interface.md](Interface.md)。论文任务再读 [开题交接](Papers/OPENING_REPORT_HANDOFF.md)、[论文目录说明](Papers/README.md) 与 [正式报告](Papers/output/开题报告-基于在线策略蒸馏的大语言模型后训练方法研究.docx)。保留未提交的报告。用户偏好实验正常运行时静默，异常时本机提醒，不要再安排定时聊天轮询。按 AGENTS.md 最新分工执行，凡使用 GPT-6.1 Terra 均用 max。
-2. 查 `trial/manager-status.json`、子任务状态、日志、相关进程和 STOP，检查 `trial/summary/final/summary.json` 是否齐全。旧 102 项遍历和补评已停用，禁止重启。原 4×5 已完成。当前六臂由本机队列串行执行，不要重复启动。
-3. 实验固定代码 `3b60b4010711b939efa7fb4cd3d335493ec1ec53`。主仓库后续文档提交与运行版本分开。换机时须恢复 D 盘的本地权重、数据、逐题预测与计划并校验哈希。Git 仅含代码和文档。
+2. 旧 102 项遍历和补评已停用，禁止重启。原 4×5 与六臂验证均已完成；六臂最终结果见 `trial/summary/final/summary.json`，恢复完成状态见 `trial/recovery-2026-12-28-1743-offline/manager-status.json`，不要重复启动六臂。原 `trial/manager-status.json` 保留失败状态，不能将其误读成恢复后的状态。
+3. 六臂运行固定代码 `3b60b4010711b939efa7fb4cd3d335493ec1ec53`；新一轮固定权重计划固定代码 `a839e128b645cb1760352d3d5ba9844166173cc1` 和独立执行工作树。换机时须恢复 D 盘的本地权重、数据、逐题预测与计划并校验哈希。Git 仅含代码和文档。
 
-### 现场快照
+### 最新状态与下一轮计划
+
+六臂单种子验证已完成；表内为 128 条验证样本上的有序函数名与参数严格联合匹配题数，不执行真实工具：
+
+| 起点 | gap | uniform | js |
+|---|---:|---:|---:|
+| 32 | 99 | 98 | 99 |
+| 256 | 104 | 103 | 102 |
+
+gap 相对 uniform 在 32 起点由错变对 7 题、由对变错 6 题，在 256 起点分别为 2 题和 1 题，均净多 1 题；尚无充分证据说明位置选择有效。此前五臂训练日志的阶段审计中，各臂分别有 194、197、206、207、197 个步骤的 k=0，分母各为 256，约 76%—81% 的步骤完全使用 RKL；此统计未包含第六臂。独立在线轨迹导致跨臂实际 k/T 不一定相等。单训练种子和同一批验证题限制结果解释。
+
+原 `32-js` 评估因请求 Hugging Face 元数据时发生 SSL 错误而失败，原管理状态与失败文件保留；随后按固定版本离线恢复，复评已训练的 32-js、完成 256-js 与最终汇总。恢复管理状态于 2026-12-28 20:05:37（UTC+08:00）记录 `complete`，事件和核验细节见 `trial/recovery-2026-12-28-1743-offline/INCIDENT-2026-12-28.md`。恢复目录中的状态与原失败状态各自描述不同阶段。
+
+下一轮在每个有效响应位置使用 `αF+(1−α)R`，检验混合比例与初始化的关系：按 α=0.50、0.25、0.75、0.10、0.90 依次配对 32 和 256 起点，共十臂；固定 seed 42、256 步和原 128 条验证数据，复用原矩阵的纯 FKL 和 RKL 等对照。按题比较各起点相对 FKL、RKL 的纠正与退化，报告比例与起点的交互；单种子曲线仅供探索，不在测试集选择比例。固定权重目标与管理器的参数、日志和准备命令见 [Interface.md](Interface.md)。
+
+输出目录为 `D:\opdistill\experiments\2026-12-28-fixed-alpha-kl`，来源为 `D:\opdistill\experiments\2026-12-27-init-divergence-grid\plan-ready.json`；执行工作树 `D:\opdistill\worktrees\fixed-alpha-kl`，冻结代码 `a839e128b645cb1760352d3d5ba9844166173cc1`。2026-12-28 21:15:20（UTC+08:00）只读快照：管理状态 `running / train`，首臂 `32-fixed_050` 第 1 次尝试进行中，状态文件尚无步数，汇总尚未生成，`STOP` 不存在。后续查该目录下 `manager-status.json`、`arms/`、原始运行与评估记录以及 `summary/`，勿重复启动。
+
+### 历史现场快照（2026-12-28 12:16，已过期）
+
+本节保留当时的现场和只读命令，不能用作当前运行状态；最新完成状态见上文。
 
 2026-12-28 12:16:10（北京时间，UTC+08:00）只读检查：管理状态为 `running / train-32-uniform`，第二臂训练进行至 66/256 步。`32-gap` 训练、128 条验证及该臂汇总均已完成；`STOP` 不存在，六臂最终汇总尚不存在。运行中的阶段和进度会继续变化，以状态文件为准。
 
@@ -54,10 +73,11 @@ if (Test-Path -LiteralPath $final) {
 | 执行工作树与解释器 | `D:\opdistill\worktrees\kl-mechanism-trial`、`D:\opdistill\envs\opdistill\python.exe` |
 | HF_HOME 与数据 | `D:\opdistill\hf-cache`、`D:\opdistill\data\xlam_function_calling_60k.json` |
 | 原矩阵 | `D:\opdistill\experiments\2026-12-27-init-divergence-grid` 下 `plan-ready.json`、`cohort.json`、`summary/summary.json`、`summary/2026-12-28-验证矩阵复核.md` |
-| 本轮根目录 | `D:\opdistill\experiments\2026-12-28-kl-mechanism`，下文相对实验路径均基于此目录 |
+| 差额路由实验根目录 | `D:\opdistill\experiments\2026-12-28-kl-mechanism`，下文旧实验相对路径均基于此目录 |
 | 配对统计 | `研究设计.md`、`paired/analyze.py`、`paired/results.json`、`paired/结果表.md` |
 | 固定前缀诊断 | `probe/机制诊断总简报.md`、`probe/actual_k_analysis.json`、`probe/validation_diagnostic/common99.json`、`probe/validation_diagnostic/robustness.json` |
-| 新实验 | `trial/runs`、`trial/evaluations`、`trial/summary/<起点>-<方案>/summary.md` 和同目录 JSON。最终看 `trial/summary/final/summary.md` 和 `summary.json` |
+| 已完成的六臂实验 | `trial/runs`、`trial/evaluations`、`trial/summary/<起点>-<方案>/summary.md` 和同目录 JSON。最终看 `trial/summary/final/summary.md`、`summary.json` 和离线恢复状态 |
+| 固定权重实验 | `D:\opdistill\experiments\2026-12-28-fixed-alpha-kl`，执行工作树 `D:\opdistill\worktrees\fixed-alpha-kl`；实时状态以该目录的管理状态和原始记录为准 |
 
 ## 研究问题与数据边界
 
@@ -100,8 +120,8 @@ if (Test-Path -LiteralPath $final) {
 
 ## 下一位接手者的分析顺序
 
-1. 先核对每臂 256 步与 128 个有序验证 ID，按题列出相对起点、SFT、FKL、RKL、uniform、js 的纠正与退化。报告实际 k/T、k=0 轨迹占比、监督位置数、梯度、熵和耗时，仅列出确有记录的量。
-2. 若 gap 与 uniform 相仿，缺少位置选择有效的证据。若只胜 uniform 却不胜 js，普通分歧可能已足够。若多数轨迹 k=0，优先诊断干预强度。若只在弱起点获益，直接估计两起点的增益之差。不能用一组显著另一组不显著代替交互检验。
+1. 固定权重十臂完成后，先核对每臂 256 步与 128 个有序验证 ID，按题列出相对起点、SFT、FKL 和 RKL 的纠正与退化。报告监督位置数、梯度和耗时等确有记录的量；不要把旧五臂路由强度统计当作新一轮结果。
+2. 比较不同 α 对两个起点相对纯散度端点的净变化，直接估计比例与起点的交互。现有 gap 与 uniform 结果相仿，缺少位置选择有效的证据；不能用一组显著另一组不显著代替交互检验。
 3. 回放训练前后适配器，定位首个输出分叉，区分格式、参数值和语义错误，检查模板敏感性。先冻结规则和主指标，再用多个配对种子、另一模型组合与非函数调用任务复核。既有测试结果已知，另留未参与选择的确认集。分别报告训练随机性和题目抽样不确定性。
 
 ## 带着问题读论文

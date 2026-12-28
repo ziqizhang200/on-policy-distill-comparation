@@ -96,3 +96,20 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 `src.kl_mechanism.routed_kl(student_logits, teacher_logits, *, route)` 接收同形、非空且有限的 `[T,V]` logits；`route` 为 `gap`、`uniform` 或 `js`。返回标量损失及不参与梯度的诊断：长度 T、选中数量 k、各位置差额 s、选中位置、前向 KL 权重和 JS 值。教师参数与路由选择不传播梯度。接口不接收参考答案。JS 和均匀对照在各自轨迹计算相同规则的 k；跨独立轨迹不保证 k 相等。
 
 `python -m scripts.manage_kl_mechanism prepare` 只在干净已提交工作树和指定新目录不存在时创建预注册计划；`execute` 顺序执行预检、六臂训练与逐臂验证，在各臂验证后生成中文摘要和逐题配对记录，全部完成后生成最终摘要。训练通过 `scripts.run_with_monitor` 启动。计划绑定既有队列计划、数据和初始化；只使用既有验证集。指定目录放置 `STOP` 时，当前子进程结束后停止启动后续阶段；已完成及失败记录保留，不自动续跑。`manager.lock` 避免并行管理进程，异常退出产生的遗留锁须核查进程后手动处理。
+
+## 固定权重 KL 比较接口
+
+`src.kl_mechanism.fixed_mixed_kl(student_logits, teacher_logits, *, forward_weight)` 接收同形、非空、有限的 `[T,V]` logits；`forward_weight` 须为 [0,1] 内有限的 Python `int` 或 `float`，不接受 `bool`。令 F 为 `KL(teacher || student)`、R 为 `KL(student || teacher)`，在每个有效响应位置的全词表上以 FP32 计算 `forward_weight * F + (1-forward_weight) * R`，再对位置取均值，教师 logits 停梯度。返回标量损失和 `{'type': 'fixed_mixed_kl', 'forward_weight': α, 'positions': T}`；该目标没有位置路由或选中数量。
+
+`scripts.run_kl_mechanism` 的固定分支 `fixed_010`、`fixed_025`、`fixed_050`、`fixed_075`、`fixed_090` 分别对应前向权重 0.10、0.25、0.50、0.75、0.90；训练与评估仍通过 `--mode`、`--plan`、`--init`、`--branch` 和 `--output` 指定。固定分支仅接受显式列出完整权重映射与对应起点、分支的冻结计划；原六臂计划不能运行这些分支。`config.json`、训练和评估的 `provenance.json`、`training_metrics.json` 与评估 `metrics.json` 均记录 `objective='fixed_mixed_kl'` 和实际 `forward_weight`；每条训练轨迹的 `objective` 记录上述类型、权重和位置数，不填写 `routing`。重载 adapter 时核对权重、配置、轨迹位置、监督 token 数和文件哈希；评估还核对来源与预测。
+
+固定权重管理器在已提交且干净的工作树中使用。`prepare` 要求输出根目录**不存在**且父目录已存在，并固定来源计划和对照文件的哈希；`execute` 使用同一工作树及冻结计划。以下为本轮使用的路径和调用形式；本轮根目录已创建且实验已启动，勿在该目录重复执行：
+
+```powershell
+& 'D:\opdistill\envs\opdistill\python.exe' -m scripts.manage_fixed_kl prepare --root 'D:\opdistill\experiments\2026-12-28-fixed-alpha-kl' --source-plan 'D:\opdistill\experiments\2026-12-27-init-divergence-grid\plan-ready.json'
+& 'D:\opdistill\envs\opdistill\python.exe' -m scripts.manage_fixed_kl execute --root 'D:\opdistill\experiments\2026-12-28-fixed-alpha-kl'
+```
+
+执行顺序为权重 0.50、0.25、0.75、0.10、0.90，每个权重依次运行 32 与 256 起点；每臂 256 步，seed 42，在同一 128 条验证数据上评估，并复用原矩阵的起点、续训 SFT、FKL 与 RKL 对照。训练经 `scripts.run_with_monitor` 启动。根目录 `manager-status.json` 记录管理阶段与状态；`arms/<起点>-<分支>/` 保存各臂合同及状态，`runs/`、`evaluations/` 保存原始训练和评估，`attempts/<起点>-<分支>/<train|evaluate>/<序号>/` 保存尝试记录及日志。`summary/summary.json` 和 `summary.md` 汇总完成状态、指标与相对各对照的配对计数；逐题预测保存在各评估目录，可据此复核每题得失。管理器会检查已完成阶段，保留失败输出，并对识别为暂时性的问题最多尝试两次；在根目录放置 `STOP` 后不再启动下一个子进程。等步数不等于等计算，独立在线轨迹也不保证相同。
+
+本轮冻结代码 `a839e128b645cb1760352d3d5ba9844166173cc1`，执行工作树 `D:\opdistill\worktrees\fixed-alpha-kl`。2026-12-28 21:15:20（UTC+08:00）快照为 `running / train / 32-fixed_050`，第 1 次尝试，尚无汇总；实际状态以 `manager-status.json` 为准。

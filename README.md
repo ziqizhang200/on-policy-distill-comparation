@@ -95,7 +95,7 @@ $env:HF_HOME = 'D:\opdistill\hf-cache'
 
 ## 散度对照
 
-OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三项对应 `configs/divergence_*_matched_06b_4b.json`，仅改变目标和显式混合权重。固定权重双向 KL 混合是首个待验证改进原型，单散度对照用于设计与消融；后续依据损失与梯度分析调整混合或平滑机制，其效果尚未经 GPU 训练验证。CPU 数值及梯度检查：`python -m pytest tests/test_divergence.py tests/test_opd.py`；真实模型训练仍需已验收的 CUDA 环境；每个目标及每个种子通过 `--output` 指向不同的空目录，避免覆盖已有结果。
+OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三项对应 `configs/divergence_*_matched_06b_4b.json`，仅改变目标和显式混合权重。固定权重双向 KL 混合和单散度对照用于设计与消融；已有历史训练记录见 [STAGE.md](STAGE.md)，混合比例与初始化的关系仍待验证。CPU 数值及梯度检查：`python -m pytest tests/test_divergence.py tests/test_opd.py`；真实模型训练仍需已验收的 CUDA 环境；每个目标及每个种子通过 `--output` 指向不同的空目录，避免覆盖已有结果。
 
 另可设置 `divergence` 为 `ssa` 或 `sampled_reverse_kl`，比较采样梯度估计下的学生决策保护；`ssa_tau` 默认 1.0。两者使用完整 rollout 响应位置，不能启用 `match_supervised_tokens`。SSA 以整条工具调用的 `joint_match` 作为门控，部分错误轨迹的成分级保护及训练效果均待验证。公式和日志接口见 [Interface.md](Interface.md)。
 
@@ -110,4 +110,6 @@ OPD 配置可选择 `reverse_kl`、`forward_kl`、`js` 或 `mixed_kl`；后三�
 固定监督位置的小规模散度对照使用 `configs/2026-11-29-fixed-quota-reverse_kl-pilot.json` 与 `configs/2026-11-29-fixed-quota-mixed_kl-pilot.json`：每步各选 16 个监督位置、16 步；当轨迹或标签不足 16 个时试验失败并保留记录。对照需明确排除先前使用的测试样本，记录每组实际配额与轨迹；等监督位置并不等于等计算。
 # KL 差额路由候选试验
 
-新增独立预注册入口 `scripts.manage_kl_mechanism`，比较差额选位、同量 JS 选位和同量均匀混合；输入输出与停止方式见 [Interface.md](Interface.md)。该试验于 2026-12-28 启动，沿用既有固定训练与验证样本，不使用测试集；运行状态以管理状态文件及实验记录为准。
+独立预注册入口 `scripts.manage_kl_mechanism` 比较差额选位、同量 JS 选位和同量均匀混合；输入输出与停止方式见 [Interface.md](Interface.md)。六臂单种子验证已完成：按 gap、uniform、js 顺序，32 起点为 99、98、99 题，256 起点为 104、103、102 题，分母均为 128；gap 相对 uniform 两种起点各净多 1 题，尚无充分证据说明位置选择有效。原管理器的失败记录和后续离线恢复记录均予保留，详见 [研究交接](KL_RESEARCH_HANDOFF.md)。
+
+新一轮使用固定前向 KL 权重，检查混合比例与初始化的关系，使用 `scripts.manage_fixed_kl`，配对两个起点并复用原矩阵的纯散度端点；完整接口和准备、执行命令见 [Interface.md](Interface.md)。根目录为 `D:\opdistill\experiments\2026-12-28-fixed-alpha-kl`。2026-12-28 21:15:20（UTC+08:00）只读快照显示首臂 `32-fixed_050` 的第 1 次训练尝试正在运行，尚无汇总；此后以该目录的 `manager-status.json` 为准，勿重复启动。单种子验证曲线仅供探索，不在测试集选择混合比例。
