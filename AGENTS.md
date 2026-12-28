@@ -93,7 +93,7 @@ Git 仓库：
 
 在不需要并行的纯命令任务中，可将任务整体交给一个执行 Sub-Agent，不为凑并行创建空任务。
 
-所有 Sub-Agent 统一使用 `GPT-6.1 Terra`，工具模型 ID 为 `gpt-6.1-terra`，推理强度 `reasoning_effort` 为 `high`。
+开展研究前，主 Agent 先明确要回答的问题、已有证据、所需数据与算力、应读论文及各篇要核对的内容，充分推敲假设、对照与失败条件。研究设计、方法分析、文献研读和复杂判断可委派 GPT-6.3 Astra（`gpt-6.3-astra`，`reasoning_effort=high`）协助，主 Agent 负责核验与最终决策，不因节省 Token 省略必要的论证和验证。脚本、代码实现、测试和命令执行优先使用 GPT-6.1 Terra（`gpt-6.1-terra`，`reasoning_effort=medium`），需要时使用 GPT-6.3 Astra（`gpt-6.3-astra`，`reasoning_effort=medium`）。
 
 如果运行环境无法使用该配置，应说明限制，不擅自切换为其他模型或推理强度。
 
