@@ -4,6 +4,23 @@ import math
 import torch
 import torch.nn.functional as F
 
+from src.opd import student_teacher_divergence
+
+
+def fixed_mixed_kl(student_logits, teacher_logits, *, forward_weight):
+    """Return the full-vocabulary fixed-weight KL loss and its metadata.
+
+    The inputs are equal, nonempty [T,V] logits. The result averages
+    forward_weight * KL(teacher||student) + (1-forward_weight) *
+    KL(student||teacher) over every response position, in FP32. The teacher
+    is detached. No routing or selection is performed.
+    """
+    loss = student_teacher_divergence(
+        student_logits, teacher_logits, divergence='mixed_kl',
+        forward_weight=forward_weight)
+    return loss, {'type': 'fixed_mixed_kl', 'forward_weight': float(forward_weight),
+                  'positions': student_logits.shape[0]}
+
 
 def routed_kl(student_logits, teacher_logits, *, route):
     """Return scalar loss and detached diagnostics for equal nonempty [T,V] logits.

@@ -18,9 +18,12 @@ from transformers import AutoTokenizer, set_seed
 
 from src.baseline_data import prepare_splits, read_rows, score_output
 from src.init_grid import validate_fixed_cohort, validate_grid_config
-from src.kl_mechanism import routed_kl
+from src.kl_mechanism import fixed_mixed_kl, routed_kl
 
-BRANCHES = ('gap', 'uniform', 'js')
+ROUTED_BRANCHES = ('gap', 'uniform', 'js')
+FIXED_KL_WEIGHTS = {'fixed_010': 0.10, 'fixed_025': 0.25, 'fixed_050': 0.50,
+                    'fixed_075': 0.75, 'fixed_090': 0.90}
+BRANCHES = (*ROUTED_BRANCHES, *FIXED_KL_WEIGHTS)
 INITIALIZATIONS = ('32', '64', '128', '256')
 from src.json_io import write_json_atomic as write_json
 from src.opd import sampled_action_loss, student_teacher_divergence
@@ -32,6 +35,49 @@ from scripts.run_sft_baseline import (aggregate_scores, encode_sample, evaluate_
 
 def read(path):
     return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+
+def fixed_weight_for_plan(plan, init, branch):
+    """Authorize fixed arms only when the frozen plan explicitly contains them."""
+    if branch not in FIXED_KL_WEIGHTS:
+        return None
+    trial = plan.get('trial', {})
+    if (not isinstance(trial, dict) or trial.get('fixed_weights') != FIXED_KL_WEIGHTS
+            or not isinstance(trial.get('order'), list) or [init, branch] not in trial['order']):
+        raise ValueError('Fixed KL arm is not authorized by the frozen plan')
+    return FIXED_KL_WEIGHTS[branch]
+
+
+def validate_fixed_run(plan, init, branch, config, provenance, metrics, trajectories):
+    """Check fixed-weight metadata and every recorded response position."""
+    weight = fixed_weight_for_plan(plan, init, branch)
+    if weight is None:
+        raise ValueError('Not a fixed KL arm')
+    expected_config = {**plan['config'], 'init': init, 'branch': branch,
+                       'objective': 'fixed_mixed_kl', 'forward_weight': weight}
+    if config != expected_config:
+        raise ValueError('Fixed KL configuration mismatch')
+    for record in (provenance, metrics):
+        if record.get('objective') != 'fixed_mixed_kl' or record.get('forward_weight') != weight:
+            raise ValueError('Fixed KL metadata mismatch')
+    total = 0
+    for row in trajectories:
+        prompt = row.get('prompt_token_ids')
+        actions = row.get('action_token_ids')
+        positions = row.get('logit_positions')
+        if (not isinstance(prompt, list) or not prompt or not isinstance(actions, list) or not actions
+                or positions != list(range(len(prompt) - 1, len(prompt) + len(actions) - 1))
+                or any(not isinstance(row.get(field), list) or len(row[field]) != len(actions)
+                       for field in ('student_action_log_probs', 'teacher_action_log_probs'))
+                or 'routing' in row
+                or row.get('objective') != {'type': 'fixed_mixed_kl',
+                                            'forward_weight': weight, 'positions': len(actions)}):
+            raise ValueError('Fixed KL trajectory mismatch')
+        total += len(actions)
+    if (metrics.get('steps') != len(trajectories) or metrics.get('target_tokens') != total
+            or metrics.get('optimizer') != 'AdamW'
+            or metrics.get('learning_rate') != plan['config']['learning_rate']):
+        raise ValueError('Fixed KL training metrics mismatch')
 
 
 def load_inputs(plan_path, init):
@@ -119,14 +165,18 @@ def train_arm(plan_path, init, branch, output):
     write_json(output / 'status.json', {'status': 'incomplete'})
     try:
         plan, cfg, tok, training, _, gate = load_inputs(plan_path, init)
+        fixed_weight = fixed_weight_for_plan(plan, init, branch)
         if output.resolve() != (Path(plan['runs_root'])/f'{init}-{branch}').resolve():
             raise ValueError('Training output differs from fixed plan')
         adapter = Path(plan['inits'][init]['adapter'])
+        objective_metadata = ({'objective': 'fixed_mixed_kl', 'forward_weight': fixed_weight}
+                              if fixed_weight is not None else {})
         write_json(output / 'provenance.json', {'plan_sha256': sha256(Path(plan_path)), 'cohort_sha256': plan['cohort_sha256'],
             'initial_adapter_sha256': hash_tree(adapter), 'teacher_gate': gate, 'git': git_state(), 'init': init,
             'branch': branch, 'python': sys.version, 'platform': platform.platform(), 'gpu': torch.cuda.get_device_name(0),
-            'cuda': torch.version.cuda, 'packages': {p: importlib.metadata.version(p) for p in ('torch','transformers','peft','bitsandbytes','accelerate')}})
-        write_json(output / 'config.json', {**cfg, 'init': init, 'branch': branch})
+            'cuda': torch.version.cuda, 'packages': {p: importlib.metadata.version(p) for p in ('torch','transformers','peft','bitsandbytes','accelerate')},
+            **objective_metadata})
+        write_json(output / 'config.json', {**cfg, 'init': init, 'branch': branch, **objective_metadata})
         model = load_student(cfg, adapter, True)
         teacher = None
         if branch != 'continued_sft':
@@ -159,14 +209,18 @@ def train_arm(plan_path, init, branch, output):
                 with torch.no_grad(): teacher_logits=teacher(input_ids=sequence,use_cache=False,logits_to_keep=positions).logits[0]
                 student_logits=model(input_ids=sequence,use_cache=False,logits_to_keep=positions).logits[0]
                 text=tok.decode(actions,skip_special_tokens=True); scores=score_output(text,sample)
-                loss,diag=routed_kl(student_logits,teacher_logits,route=branch)
+                if fixed_weight is None:
+                    loss,diag=routed_kl(student_logits,teacher_logits,route=branch)
+                else:
+                    loss,diag=fixed_mixed_kl(student_logits,teacher_logits,forward_weight=fixed_weight)
                 slp=torch.log_softmax(student_logits.detach().float(),-1).gather(1,actions[:,None]).squeeze(1)
                 tlp=torch.log_softmax(teacher_logits.float(),-1).gather(1,actions[:,None]).squeeze(1)
                 eos=actions[-1].item()==tok.eos_token_id
                 row={'step':step,'id':sample['id'],'prompt_token_ids':prompt,'action_token_ids':actions.tolist(),
                     'logit_positions':positions.tolist(),'student_action_log_probs':slp.tolist(),'teacher_action_log_probs':tlp.tolist(),
                     'rollout_text':text,'parser_scores':scores,'reached_eos':eos,
-                    'token_limit_reached':count==cfg['rollout_max_new_tokens'] and not eos,'smoke':smoke,'routing':diag}
+                    'token_limit_reached':count==cfg['rollout_max_new_tokens'] and not eos,'smoke':smoke,
+                    ('routing' if fixed_weight is None else 'objective'):diag}
             tokens+=count
             if not torch.isfinite(loss): raise ValueError('Non-finite loss')
             loss.backward()
@@ -180,7 +234,7 @@ def train_arm(plan_path, init, branch, output):
             write_json(output/'progress.json',{'status':'incomplete','stage':'training','branch':'training','step':step,'loss':row['loss'],'gradient_norm':row['gradient_norm'],'elapsed_seconds':row['elapsed_seconds'],'peak_allocated_bytes':torch.cuda.max_memory_allocated(),'peak_reserved_bytes':torch.cuda.max_memory_reserved()})
             if branch!='continued_sft': del student_logits,teacher_logits,slp,tlp,sequence,actions
         model.save_pretrained(output/'adapter')
-        write_json(output/'training_metrics.json',{'steps':len(rows),'target_tokens':tokens,'elapsed_seconds':time.monotonic()-start,'peak_allocated_bytes':torch.cuda.max_memory_allocated(),'peak_reserved_bytes':torch.cuda.max_memory_reserved(),'optimizer':'AdamW','learning_rate':cfg['learning_rate']})
+        write_json(output/'training_metrics.json',{'steps':len(rows),'target_tokens':tokens,'elapsed_seconds':time.monotonic()-start,'peak_allocated_bytes':torch.cuda.max_memory_allocated(),'peak_reserved_bytes':torch.cuda.max_memory_reserved(),'optimizer':'AdamW','learning_rate':cfg['learning_rate'],**objective_metadata})
         write_json(output/'artifacts.json',{'adapter_files_sha256':hash_tree(output/'adapter'),
             'training_metrics_sha256':sha256(output/'training_metrics.json'),'trajectories_sha256':sha256(branch_dir/'trajectories.json')})
         write_json(output/'progress.json',{'status':'complete','stage':'complete','completed':len(rows),'total':256})
@@ -198,6 +252,7 @@ def resolve_adapter(plan_path, plan, init, branch):
         item = plan['inits'][init]
         return Path(item['adapter']), {'kind':'starting','adapter_files_sha256':item.get('evidence',item)['adapter_files_sha256']}, None
     if branch not in BRANCHES: raise ValueError('Unknown evaluation arm')
+    fixed_weight = fixed_weight_for_plan(plan, init, branch)
     old = read(Path(plan['reuse_path']))
     if sha256(Path(plan['reuse_path'])) != plan['reuse_sha256']: raise ValueError('Reuse record changed')
     key = f'{init}:sampled_reverse_kl'
@@ -232,6 +287,8 @@ def resolve_adapter(plan_path, plan, init, branch):
     metrics=read(run/'training_metrics.json'); trajectories=read(run/'training'/'trajectories.json')
     if metrics['steps']!=256 or [r['id'] for r in trajectories]!=read(Path(plan['cohort_path']))['train_ids'] or [r['step'] for r in trajectories]!=list(range(1,257)) or any(not math.isfinite(r['loss']) for r in trajectories):
         raise ValueError('Training trajectory mismatch')
+    if fixed_weight is not None:
+        validate_fixed_run(plan, init, branch, config, provenance, metrics, trajectories)
     adapter=run/'adapter'
     artifacts=read(run/'artifacts.json')
     if artifacts != {'adapter_files_sha256':hash_tree(adapter),'training_metrics_sha256':sha256(run/'training_metrics.json'),'trajectories_sha256':sha256(run/'training'/'trajectories.json')}:
@@ -245,17 +302,20 @@ def evaluate_arm(plan_path,init,branch,output):
     output.mkdir(parents=True,exist_ok=True); write_json(output/'status.json',{'status':'incomplete'})
     try:
         plan,cfg,tok,_,evaluation,_=load_inputs(plan_path,init)
+        fixed_weight = fixed_weight_for_plan(plan, init, branch)
+        objective_metadata = ({'objective': 'fixed_mixed_kl', 'forward_weight': fixed_weight}
+                              if fixed_weight is not None else {})
         if output.resolve() != (Path(plan['eval_root'])/f'{init}-{branch}').resolve():
             raise ValueError('Evaluation output differs from fixed plan')
         adapter,source,training_metrics=resolve_adapter(plan_path,plan,init,branch)
-        write_json(output/'provenance.json',{'plan_sha256':sha256(Path(plan_path)),'cohort_sha256':plan['cohort_sha256'],'init':init,'branch':branch,'source':source,'git':git_state()})
+        write_json(output/'provenance.json',{'plan_sha256':sha256(Path(plan_path)),'cohort_sha256':plan['cohort_sha256'],'init':init,'branch':branch,'source':source,'git':git_state(),**objective_metadata})
         model=load_student(cfg,adapter,False); predictions=[]; device=torch.device('cuda:0')
         torch.cuda.reset_peak_memory_stats(); start=time.monotonic()
         for sample in evaluation:
             current=evaluate_generation(model,tok,[sample],cfg,device,output/'current.jsonl')
             predictions.extend(current); write_json(output/'predictions.json',predictions)
             write_json(output/'progress.json',{'status':'incomplete','stage':'evaluation','step':len(predictions),'total':128})
-        write_json(output/'metrics.json',{'metrics':aggregate_scores(predictions),'count':len(predictions),'training':training_metrics,
+        write_json(output/'metrics.json',{'metrics':aggregate_scores(predictions),'count':len(predictions),'training':training_metrics,**objective_metadata,
             'elapsed_seconds':time.monotonic()-start,'peak_allocated_bytes':torch.cuda.max_memory_allocated(),'peak_reserved_bytes':torch.cuda.max_memory_reserved()})
         (output/'current.jsonl').unlink(); write_json(output/'progress.json',{'status':'complete','stage':'complete','completed':len(predictions),'total':128}); write_json(output/'status.json',{'status':'complete'})
     except BaseException as exc:
