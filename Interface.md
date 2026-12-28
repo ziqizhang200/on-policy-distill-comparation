@@ -48,7 +48,7 @@ xLAM 的参数类型支持简单类型、`optional` 修饰及安全解析的嵌�
 
 在线轨迹按学生当前策略采样，`temperature=1`、`top_k=0`、`top_p=1`，rollout 上限与评估上限分开。每条轨迹记录完整提示 ID 和哈希、生成 ID、预测位置及动作的师生 log probability、解析得分、loss 和梯度；EOS 在生成时出现则包含在监督位置内。对长度为 P 的提示和 T 个动作，位置为 `[P-1, P+T-2]`，目标为各位置全词表 `KL(student || teacher)` 的 FP32 均值；教师冻结。首步使用真实轨迹分别对师生验证定长替换目标及后续 token 后的因果不变性，并比较批量和单独选择的位置；固定形状检查失败时停止。截短前缀引起的 logits 与概率偏差作为诊断记录，不单独作为失败条件；实际 BF16 差异与显存消耗仍待测。
 
-输出包括原子更新的严格 JSON `progress.json`、`status.json`、`selection.json`、`provenance.json`、`teacher_gate.json`、`starting_predictions.json` 及 `starting_metrics.json`，以及分支目录下的 `trajectories.json`、`training_metrics.json`、`adapter/`、`predictions.json` 和 `metrics.json`。进度在每步训练和每条评估后更新；失败时保留已有文件并写失败状态，重试须使用新目录。训练及评估分别记录耗时与 CUDA 峰值，评测结果含分子和分母以及相对起始学生的配对计数。已执行的试跑及其范围以 STAGE.md 的实验记录为准；新增散度目标的 GPU 对照尚未运行。
+输出包括原子更新的严格 JSON `progress.json`、`status.json`、`selection.json`、`provenance.json`、`teacher_gate.json`、`starting_predictions.json` 及 `starting_metrics.json`，以及分支目录下的 `trajectories.json`、`training_metrics.json`、`adapter/`、`predictions.json` 和 `metrics.json`。进度在每步训练和每条评估后更新；失败时保留已有文件并写失败状态，重试须使用新目录。训练及评估分别记录耗时与 CUDA 峰值，评测结果含分子和分母以及相对起始学生的配对计数。已执行的试跑及散度目标对照范围以 STAGE.md 的实验记录为准。
 
 `eval_offset` 为可选非负整数，默认 0；在验证集固定洗牌并排除已有验证 ID 与长度不合格样本之后，跳过前 N 个合格样本，再选取 `eval_samples` 个。`selection.json` 记录偏移值和跳过的 ID；不访问测试集。
 
@@ -84,14 +84,14 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 
 `python -m scripts.run_init_grid --mode <preflight|train|evaluate|summarize> --plan <已冻结JSON> --output <空目录>` 执行固定计划；训练和评估还需 `--init <32|64|128|256>` 与 `--branch`。训练分支为 `continued_sft`、`forward_kl`、`reverse_kl`、`js`、`sampled_reverse_kl`；评估另支持 `starting`。训练必须通过 `python -m scripts.run_with_monitor --run <输出目录> -- scripts.run_init_grid --mode train ...` 启动。每项独立加载起点，固定 256 个训练样本、seed 42 和完整响应位置；全词表目标按位置平均，采样目标沿用采样动作梯度。教师冻结，每步记录轨迹、损失、梯度及显存，完成后保存 adapter、指标与文件哈希。
 
-计划固定数据、教师、四个初始化的来源与哈希，以及由外部证据核验的训练和验证 ID。入口检查训练与既有训练集不重叠、验证与已有验证集不重叠，验证仅按提示长度筛选；每个起点及最终 adapter 在相同 128 条验证样本上贪心生成，生成上限 256。64/256 的既有采样反向 KL 及对应续训 SFT 仅在数据、ID、配置、起点、教师、轨迹和 adapter 校验通过时复用，仍须在新验证集重新评估。汇总记录各指标、相对起点与续训 SFT 的配对改善和退化、监督 token、训练时间和峰值显存；验证结果仅供开发分析。计划尚未执行，训练效果待实验验证。
+计划固定数据、教师、四个初始化的来源与哈希，以及由外部证据核验的训练和验证 ID。入口检查训练与既有训练集不重叠、验证与已有验证集不重叠，验证仅按提示长度筛选；每个起点及最终 adapter 在相同 128 条验证样本上贪心生成，生成上限 256。64/256 的既有采样反向 KL 及对应续训 SFT 仅在数据、ID、配置、起点、教师、轨迹和 adapter 校验通过时复用，仍须在新验证集重新评估。汇总记录各指标、相对起点与续训 SFT 的配对改善和退化、监督 token、训练时间和峰值显存；验证结果仅供开发分析。该矩阵已于 2026-12-28 完成并复核，详见 [研究交接](KL_RESEARCH_HANDOFF.md)。
 
 ### 固定前缀散度诊断
 
 `python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。
 
 `fixed_supervised_tokens` 可选正整数，须启用 `match_supervised_tokens`。指定后每个训练样本的 OPD 与 SFT 均按原确定性规则选取该数量的监督位置；任一分支可用位置不足时立即失败，不替换样本或截断轨迹。省略时仍使用旧的逐步最小值规则。此固定预算不代表相同计算量。
-# KL 路由试验接口（待运行）
+# KL 路由试验接口
 
 `src.kl_mechanism.routed_kl(student_logits, teacher_logits, *, route)` 接收同形、非空且有限的 `[T,V]` logits；`route` 为 `gap`、`uniform` 或 `js`。返回标量损失及不参与梯度的诊断：长度 T、选中数量 k、各位置差额 s、选中位置、前向 KL 权重和 JS 值。教师参数与路由选择不传播梯度。接口不接收参考答案。JS 和均匀对照在各自轨迹计算相同规则的 k；跨独立轨迹不保证 k 相等。
 
