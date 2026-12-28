@@ -91,3 +91,8 @@ CLI 可选 `--trial-seed <非负整数>`，覆盖配置中的 `trial_seed`；未
 `python -m scripts.analyze_opd_divergence --run <已完成源运行> --teacher-run <教师运行> --student-adapter <学生起始adapter> --output <新空目录> [--date YYYY-MM-DD]` 校验源运行与 adapter 哈希，重放固定的 16 条历史训练轨迹及 689 个动作位置。输出逐位置结果、按位置和轨迹汇总、验证记录、来源与状态；A 为教师 Top-32 且 p≥2q，B 为 p≤1e-4、q≥1e-5 且 q≥2p，其中 p、q 分别为教师、学生概率。梯度为单位置损失对学生 logits 的导数；A 负方向、B 正方向计为校正。位置内按 token 次计数，轨迹内位置并非独立。不得覆盖已有输出。
 
 `fixed_supervised_tokens` 可选正整数，须启用 `match_supervised_tokens`。指定后每个训练样本的 OPD 与 SFT 均按原确定性规则选取该数量的监督位置；任一分支可用位置不足时立即失败，不替换样本或截断轨迹。省略时仍使用旧的逐步最小值规则。此固定预算不代表相同计算量。
+# KL 路由试验接口（待运行）
+
+`src.kl_mechanism.routed_kl(student_logits, teacher_logits, *, route)` 接收同形、非空且有限的 `[T,V]` logits；`route` 为 `gap`、`uniform` 或 `js`。返回标量损失及不参与梯度的诊断：长度 T、选中数量 k、各位置差额 s、选中位置、前向 KL 权重和 JS 值。教师参数与路由选择不传播梯度。接口不接收参考答案。JS 和均匀对照在各自轨迹计算相同规则的 k；跨独立轨迹不保证 k 相等。
+
+`python -m scripts.manage_kl_mechanism prepare` 只在干净已提交工作树和指定新目录不存在时创建预注册计划；`execute` 顺序执行预检、六臂训练与逐臂验证，在各臂验证后生成中文摘要和逐题配对记录，全部完成后生成最终摘要。训练通过 `scripts.run_with_monitor` 启动。计划绑定既有队列计划、数据和初始化；只使用既有验证集。指定目录放置 `STOP` 时，当前子进程结束后停止启动后续阶段；已完成及失败记录保留，不自动续跑。`manager.lock` 避免并行管理进程，异常退出产生的遗留锁须核查进程后手动处理。
